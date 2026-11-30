@@ -20,6 +20,7 @@
   // ---------------- 決まった値 ----------------
   const TOKEN_KEY = 'attendance.token';
   const VIEW_KEY = 'attendance.homeView'; // 練習日をカレンダーとリストのどちらで見るか（端末ごとに覚える）
+  const NUDGE_OFF_KEY = 'attendance.nudgeOff'; // 未回答の合奏の知らせで「月末まで表示しない」を押した団員と日（端末ごとに覚える）
   const WEEKDAYS = '日月火水木金土';
   const ROLE_LABEL = { member: '団員', officer: 'パートリーダー', admin: '管理者' };
   const STATUS_LABEL = { attend: '出席', late: '遅刻', early: '早退', absent: '欠席', none: '未回答' };
@@ -340,10 +341,13 @@
     app.classList.toggle('has-tabs', TAB_VIEWS.includes(state.view) && !!state.me);
     closeTip();
     const sheetTop = app.querySelector('.sheet-body') ? app.querySelector('.sheet-body').scrollTop : 0;
+    if (app.querySelector('.nudge-sheet')) nudgeTop = sheetTop;
+    const wasNudge = !!app.querySelector('.nudge-sheet');
     const hadSheet = !!app.querySelector('.sheet');
     const focused = focusKey(document.activeElement);
     app.innerHTML = (VIEWS[state.view] || viewAuth)();
     if (app.querySelector('.sheet-body')) app.querySelector('.sheet-body').scrollTop = sheetTop; // 日付を選んで描き直しても、シートの中の位置を保つ
+    if (app.querySelector('.nudge-sheet') && !wasNudge) app.querySelector('.nudge-sheet .sheet-body').scrollTop = nudgeTop; // 出欠のシートから戻ったら、知らせの元の位置に戻す
     // 時刻の欄は、描いたあとで値を入れる。value に書くと、iPhone の「リセット」がその値に戻すだけで空にならないため
     app.querySelectorAll('input[type="time"][data-value]').forEach((el) => { el.value = el.dataset.value; });
     // カレンダーの札の名前は、収まらないときだけ端を薄れさせる（合奏のように収まる名前は薄れさせない）
@@ -707,14 +711,34 @@
   }
 
   // ---------------- 未回答の合奏を知らせる ----------------
-  // アプリを開いて最初にホームを出したとき、これからの合奏に未回答があれば、下からシートで知らせる。
-  // 開くたびに一度だけ。まとめて答える仕組みは置かず、一日ずつ答えてもらう
+  // アプリを開いて最初にホームを出したとき、今月と来月の合奏に未回答があれば、下からシートで知らせる。
+  // 開くたびに一度だけ。まとめて答える仕組みは置かず、一日ずつ答えてもらう。
+  // 「月末まで表示しない」を押すと、その月のあいだは出さない。ただし25日からは、来月の合奏だけを出す
   let nudged = false;
+  let nudgeTop = 0; // 知らせのシートの中の位置。出欠のシートから戻ったときに保つ
+  function nudgeOffDate() {
+    try {
+      const [id, date] = String(localStorage.getItem(NUDGE_OFF_KEY) || '').split(':');
+      return id === state.me.id ? date || '' : '';
+    } catch (e) { return ''; }
+  }
+  /** 知らせに出す最初の月と最後の月。今月と来月。「月末まで表示しない」を押した月は、25日から来月だけ、25日より前は出さない */
+  function nudgeMonths() {
+    const ym = monthOf(state.today);
+    const next = addMonth(ym, 1);
+    const off = nudgeOffDate();
+    if (!off || monthOf(off) !== ym) return [ym, next];
+    const late = (d) => parseDate(d).d >= 25;
+    if (late(state.today) && !late(off)) return [next, next];
+    return null;
+  }
   function maybeNudge() {
     if (nudged || !isMember() || !state.today) return;
     nudged = true;
-    const ids = state.days.filter((d) => toneOf(d) === 'tutti' && !isOver(d) && statusOf(d.id) === 'none').map((d) => d.id);
-    if (ids.length) { state.nudge = ids; sheetEnter = true; }
+    const months = nudgeMonths();
+    if (!months) return;
+    const ids = state.days.filter((d) => toneOf(d) === 'tutti' && !isOver(d) && statusOf(d.id) === 'none' && monthOf(d.date) >= months[0] && monthOf(d.date) <= months[1]).map((d) => d.id);
+    if (ids.length) { state.nudge = ids; nudgeTop = 0; sheetEnter = true; }
   }
   /** 未回答の合奏のシート。答えた行も閉じるまでは残し、答えた様子を見せる */
   function nudgeSheet() {
@@ -731,6 +755,7 @@
           <button class="icon close-round" data-act="close-nudge" aria-label="閉じる">${ICON.close}</button>
         </div>
         <div class="sheet-body"><div class="card">${ds.map((d) => dayRow(d, false)).join('')}</div></div>
+        <div class="sheet-foot"><button class="link" data-act="nudge-off">月末まで表示しない</button></div>
       </section>`;
   }
 
@@ -1472,6 +1497,11 @@
     'open-answer': (el) => { state.answerSheet = el.dataset.id; state.error = ''; state.flash = ''; sheetEnter = true; render(); },
     'close-answer': () => { state.answerSheet = ''; state.error = ''; render(); },
     'close-nudge': () => { state.nudge = null; render(); },
+    'nudge-off': () => {
+      try { localStorage.setItem(NUDGE_OFF_KEY, `${state.me.id}:${state.today}`); } catch (e) { /* 残せない端末では、閉じるだけ */ }
+      state.nudge = null;
+      render();
+    },
     'quick-attend': async (el) => {
       const id = el.dataset.id;
       if (quickSending[id]) return; // 送っている途中に押し直しても受けない（2つ送って順番が入れ替わらないように）
