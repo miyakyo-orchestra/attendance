@@ -548,6 +548,10 @@ body.sheet-open { overflow: hidden; }
 .ans-sheet .sheet-head h2, .nudge-sheet .sheet-head h2 { margin: 0; font-size: 18px; }
 .ans-sheet .sheet-head .title-meta, .nudge-sheet .sheet-head .title-meta { margin: 2px 0 0; }
 .ans-sheet .sheet-head .icon, .nudge-sheet .sheet-head .icon { margin-top: -6px; }
+/* 未回答の合奏の知らせ。一覧だけが流れ、下の「月末まで表示しない」は常に見える */
+.nudge-sheet .sheet-body { flex: 1 1 auto; min-height: 0; padding-bottom: 12px; -webkit-overflow-scrolling: touch; }
+.nudge-sheet .sheet-body > .card { flex: none; } /* 縮めると一覧の下が切れて流せなくなる */
+.sheet-foot { flex: none; display: flex; justify-content: center; border-top: .5px solid var(--line); padding: 4px 20px max(8px, env(safe-area-inset-bottom)); }
 
 .ghost:disabled { color: var(--grey); opacity: .45; }
 /* 下書きの予定は、カレンダーでは点線の枠、予定の行では点線の縦線で出す */
